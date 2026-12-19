@@ -11,8 +11,9 @@ FUZZY_SAME = 85
 MIN_RUN_S = 0.3
 FLICKER_GAP_S = 0.35
 MIN_CONF = 30.0
+BUILD_IN_MAX_S = 1.0
 
-_KEEP = re.compile(r"[^0-9A-Za-z@#&'+\-\s]")
+_KEEP = re.compile(r"[^0-9A-Za-z_@#&'+\-\s]")
 
 
 def clean_text(text: str) -> str:
@@ -97,6 +98,21 @@ def build_runs(entries: list[dict], step: float = 0.1, rename: dict | None = Non
             cur = _new_run(e, step)
             runs.append(cur)
 
+    def merge_build_ins(rs: list[dict]) -> list[dict]:
+        out: list[dict] = []
+        for r in rs:
+            if out:
+                a = norm(_representative(out[-1]["readings"])[0])
+                b = norm(_representative(r["readings"])[0])
+                if (r["start"] - out[-1]["end"] <= FLICKER_GAP_S and a and b != a and b.startswith(a)
+                        and out[-1]["end"] - out[-1]["start"] <= BUILD_IN_MAX_S):
+                    # the caption was still appearing: the later, complete text wins
+                    r["start"] = out[-1]["start"]
+                    out[-1] = r
+                    continue
+            out.append(r)
+        return out
+
     def merge_pass(rs: list[dict]) -> list[dict]:
         out: list[dict] = []
         for r in rs:
@@ -108,8 +124,10 @@ def build_runs(entries: list[dict], step: float = 0.1, rename: dict | None = Non
                 out.append(r)
         return out
 
-    # 3. merge flicker, drop short runs, merge again across the dropped debris
+    # 3. merge flicker, absorb animated build-ins ("Hook" -> "Hook 3"), drop short
+    #    runs, merge again across the dropped debris
     runs = merge_pass(runs)
+    runs = merge_build_ins(runs)
     runs = [r for r in runs if r["end"] - r["start"] >= MIN_RUN_S - 1e-6]
     runs = merge_pass(runs)
     # 4. finalise, number repeats

@@ -23,6 +23,7 @@ QUIET_DB = 3.0
 QUIET_HOLD_FRAMES = 5  # 50 ms
 B2B_BEFORE = 0.25
 B2B_AFTER = 0.1
+SWELL_MAX = 1.0  # how far before the caption a swell may be followed back
 
 
 def _frame(t: float) -> int:
@@ -38,6 +39,27 @@ def _first_quiet(env: np.ndarray, f0: int, f1: int, thr: float) -> int | None:
     f1 = min(f1, len(env))
     for f in range(max(0, f0), f1):
         if quiet[f] and quiet[f:f + QUIET_HOLD_FRAMES].all() and f + QUIET_HOLD_FRAMES <= len(env):
+            return f
+    return None
+
+
+def _walk_back(env: np.ndarray, f: int, floor_db: float, f_min: int) -> int:
+    """Move a start back over a swell that leads into it: while the energy before
+    it is above floor + 3 dB and was not louder 50 ms earlier (still rising, not
+    the decaying tail of the sound before)."""
+    sm = np.convolve(env, np.ones(5) / 5, mode="same")
+    g = f
+    while g - 1 >= max(5, f_min) and sm[g - 1] > floor_db + QUIET_DB and sm[g - 6] <= sm[g - 1] + 1.0:
+        g -= 1
+    return g
+
+
+def _rise_from_floor(env: np.ndarray, f0: int, f1: int, thr: float, quiet: float) -> int | None:
+    """Energy rising out of the floor: an upward crossing of `thr` with a quiet
+    frame (<= `quiet`) in the 100 ms before it. Ringing from the sound before
+    does not count."""
+    for f in range(max(1, f0), min(f1, len(env))):
+        if env[f] > thr and env[f - 1] <= thr and env[max(0, f - 10):f].min() <= quiet:
             return f
     return None
 
@@ -77,14 +99,19 @@ def align(captions: list[dict], x: np.ndarray, env: np.ndarray, floor_db: float,
     prev = -1.0
     for i, c in enumerate(captions):
         cand = [t for t in onset_ts if c["start"] - ONSET_BEFORE <= t <= c["start"] + ONSET_AFTER and t > prev + 0.05]
+        f_min = max(_frame(prev) + 5, _frame(max(0.0, c["start"] - SWELL_MAX)))
         if cand:
-            t = audio.refine_attack(xm, cand[0])
+            f = _frame(cand[0])
+            g = _walk_back(env, f, floor_db, f_min)
+            t = audio.refine_attack(xm, _t(g))
+            if f - g >= 5:
+                notes[i].append(f"starts {_t(f - g):.2f}s before its attack (swell)")
             reason = "onset"
         else:
             f0, f1 = _frame(max(0.0, c["start"] - ONSET_BEFORE)), _frame(c["end"])
-            idx = np.nonzero(env[f0:f1] > floor_db + RISE_DB)[0]
-            if len(idx):
-                t = audio.refine_attack(xm, _t(f0 + int(idx[0])))
+            f = _rise_from_floor(env, f0, f1, floor_db + RISE_DB, floor_db + QUIET_DB)
+            if f is not None:
+                t = audio.refine_attack(xm, _t(_walk_back(env, f, floor_db, max(f_min, f0))))
                 notes[i].append("no onset near caption; started where energy rises")
             else:
                 t = c["start"]

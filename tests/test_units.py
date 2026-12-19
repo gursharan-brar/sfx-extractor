@@ -106,3 +106,55 @@ def test_snake_and_table():
     assert util.snake("Door Slam 2") == "door_slam_2"
     assert util.snake("!!!") == "untitled"
     assert "a" in util.table([[1, 2]], ["a", "b"])
+
+
+# ---- regressions found on a real reel: animated captions, swells, late sounds, ringing tails
+
+def test_build_in_caption_merges_into_complete_text():
+    ents = _entries([("", 5, 0), ("Hook", 4, 50), ("Hook 3", 60, 64), ("", 2, 0), ("ES_Riser Suction", 20, 94)])
+    runs = captions.build_runs(ents)
+    assert [r["text"] for r in runs] == ["Hook 3", "ES_Riser Suction"]
+    assert runs[0]["start"] == 0.5
+
+
+def _synthetic(spec, dur, seed=1):
+    """spec: [(t0, t1, kind)] with kind 'swell' (rises from the floor, then a hard
+    hit), 'late' (riser from the floor, hard stop) or 'ring' (decays slowly)."""
+    sr = audio.SR
+    rng = np.random.default_rng(seed)
+    x = rng.standard_normal(int(dur * sr)) * 10 ** (-70 / 20)
+    for t0, t1, kind in spec:
+        a, b = int(t0 * sr), int(t1 * sr)
+        n = b - a
+        u = np.linspace(0, 1, n)
+        if kind == "swell":  # 0.5 s fade in from -60 dB, then flat
+            env = np.where(u < 0.4, 10 ** ((-60 + 50 * u / 0.4) / 20), 10 ** (-10 / 20))
+        elif kind == "late":
+            env = 10 ** ((-55 + 45 * u) / 20)
+        else:  # ring: tone decaying 40 dB over its length
+            env = 10 ** ((-8 - 40 * u) / 20)
+        sig = rng.standard_normal(n) if kind != "ring" else np.sin(2 * np.pi * 440 * np.arange(n) / sr) * 1.4
+        x[a:b] += sig * env
+    return np.stack([x, x], 1)
+
+
+def test_align_swell_late_sound_and_ringing_tail():
+    from captioncut import align
+    # 1: swell rising out of the floor 0.5 s before its caption and its attack
+    # 2: a tone that is still ringing when caption 3 appears
+    # 3: a riser that starts 0.7 s after its caption
+    x = _synthetic([(1.0, 2.2, "swell"), (3.0, 5.4, "ring"), (5.9, 7.0, "late")], 8.0)
+    env = audio.rms_envelope(x)
+    floor = audio.noise_floor(env)
+    ons = audio.detect_onsets(x, env, floor)
+    caps = [{"n": 1, "start": 1.45, "end": 2.9, "text": "Swell"},
+            {"n": 2, "start": 2.95, "end": 5.2, "text": "Ring"},
+            {"n": 3, "start": 5.2, "end": 7.5, "text": "Late"}]
+    segs = align.align(caps, x, env, floor, ons, 8.0)["segments"]
+    s1, s2, s3 = segs[:3]
+    assert s1["start"] < 1.3, s1          # followed the swell back, not cut at the attack
+    assert abs(s1["end"] - 2.2) < 0.03
+    assert abs(s2["start"] - 3.0) < 0.02
+    assert s3["start"] > 5.8, s3          # not latched onto ring's tail at 5.2-5.4
+    assert abs(s3["end"] - 7.0) < 0.03
+    assert s2["end"] <= s3["start"]

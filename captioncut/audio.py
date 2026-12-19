@@ -152,6 +152,9 @@ def detect_onsets(x: np.ndarray, env_db: np.ndarray, floor_db: float,
         after = env_db[i:min(len(env_db), i + 6)]
         if len(after) == 0 or after.max() < floor_db + 6.0:
             continue
+        before = env_db[max(0, i - 4):max(1, i - 1)]
+        if len(before) and after.max() - float(before.mean()) < 3.0:
+            continue  # spectral change inside a decaying tail, not a new sound
         if i - last < 5:  # 50 ms minimum spacing: keep the stronger
             if out and odf[i] > out[-1]["strength"]:
                 out[-1] = {"t": round(i * hop / sr, 4), "frame": i, "strength": float(odf[i])}
