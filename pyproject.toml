@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "captioncut"
+version = "0.1.0"
+description = "Turn sound-effects demo reels into a clean SFX library, cut at the sound and named by the on-screen caption."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "soundfile",
+    "Pillow",
+    "opencv-python-headless",
+    "matplotlib",
+    "pyyaml",
+    "rapidfuzz",
+    "typer",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+captioncut = "captioncut.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["captioncut*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

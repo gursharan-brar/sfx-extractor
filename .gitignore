@@ -1,0 +1,31 @@
+# Extracted sounds belong to their creators: never commit them.
+library/
+work/
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.flac
+*.ogg
+
+# Reels you attached
+*.mp4
+*.mov
+*.m4v
+*.mkv
+*.webm
+reels/
+fixtures/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+.venv/
+venv/
+
+# Delivery zips
+*.zip

@@ -1,0 +1,31 @@
+# Copy to work/<pack>/overrides.yaml (captioncut creates an empty one for you),
+# edit, then re-run `captioncut extract` for the same reel. Overrides are applied
+# on every run, so fixes survive re-runs.
+#
+# Segment keys are the caption numbers in work/<pack>/captions.json ("n": 1, 2,
+# 3 ... in on-screen order, before any split or merge), "outro", a split piece
+# ("4a", "4b"), or the caption text itself.
+
+# Force the caption strip, in pixels: [y0, y1, x0, x1]. Check work/<pack>/region.png.
+region: [1180, 1320, 60, 1020]
+
+# Fix OCR mistakes. Names always come from what is on screen: never rename by ear.
+rename:
+  "Gars": "Gears"        # by OCR text
+  3: "Door slam"         # by caption number
+
+# Move a cut, in milliseconds (negative = earlier). The cut is re-snapped to a zero crossing.
+nudge:
+  6: {start_ms: -20, end_ms: 150}
+
+# One caption covered two sounds: split at a time in the reel (seconds).
+split:
+  - {segment: 4, at: 12.80, names: ["Click", "Clack"]}
+
+# Two captions for one sound (or OCR split one caption): merge them.
+merge:
+  - [7, 8]
+
+# Keep the file but mark it do_not_use, with a note.
+do_not_use:
+  9: "music sting under the caption"
